@@ -1,2 +1,24 @@
+
+# Core ML and Deep Learning
 torch
 numpy
+pandas
+
+# RAG - Embeddings and Vector Search
+sentence-transformers
+faiss-cpu
+
+# Document Processing
+pypdf
+python-docx
+
+# Evaluation
+ragas
+datasets
+
+# Frontend
+streamlit
+
+# Utilities
+tqdm
+python-dotenv
