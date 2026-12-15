@@ -1,35 +1,70 @@
 
 import torch
 import torch.nn as nn
-import os
+from pathlib import Path
 
-from dataset import get_batch, batch_size, block_size, tokenizer
-from bigram import BigramLanguageModel
+from dataset import get_batch, tokenizer
+from gpt_model import GPTModel
 
 
-# Configuration
-max_iters = 5000
-eval_interval = 500
-eval_iters = 100
-learning_rate = 0.01
+# ----------------------------------
+# 1. Configuration
+# ----------------------------------
 
 vocab_size = tokenizer.vocab_size
 
-# Reproducibility
+embedding_dim = 16
+num_heads = 4
+block_size = 8
+num_layers = 2
+
+learning_rate = 0.001
+weight_decay = 0.01
+
+max_iters = 1000
+eval_interval = 100
+eval_iters = 50
+
 torch.manual_seed(42)
 
 
-# Initialize model
-model = BigramLanguageModel(vocab_size)
+# ----------------------------------
+# 2. Initialize Model
+# ----------------------------------
 
-# Optimizer
-optimizer = torch.optim.AdamW(
-    model.parameters(),
-    lr=learning_rate
+model = GPTModel(
+    vocab_size,
+    embedding_dim,
+    num_heads,
+    block_size,
+    num_layers
+)
+
+print("GPT Model Initialized!")
+
+print(
+    "Total Parameters:",
+    sum(p.numel() for p in model.parameters())
 )
 
 
-# Estimate training and validation loss
+# ----------------------------------
+# 3. Loss and Optimizer
+# ----------------------------------
+
+criterion = nn.CrossEntropyLoss()
+
+optimizer = torch.optim.AdamW(
+    model.parameters(),
+    lr=learning_rate,
+    weight_decay=weight_decay
+)
+
+
+# ----------------------------------
+# 4. Estimate Train and Val Loss
+# ----------------------------------
+
 @torch.no_grad()
 def estimate_loss():
 
@@ -45,7 +80,14 @@ def estimate_loss():
 
             X, Y = get_batch(split)
 
-            logits, loss = model(X, Y)
+            logits = model(X)
+
+            B, T, C = logits.shape
+
+            loss = criterion(
+                logits.reshape(B * T, C),
+                Y.reshape(B * T)
+            )
 
             losses[k] = loss.item()
 
@@ -56,12 +98,18 @@ def estimate_loss():
     return results
 
 
-# Training loop
-print("Starting Bigram Model Training...\n")
+# ----------------------------------
+# 5. Training Loop
+# ----------------------------------
+
+best_val_loss = float("inf")
+
+print("\nStarting GPT Training...\n")
 
 for iteration in range(max_iters):
 
-    # Evaluate model periodically
+    # Evaluate periodically
+
     if iteration % eval_interval == 0:
 
         losses = estimate_loss()
@@ -72,37 +120,72 @@ for iteration in range(max_iters):
             f"Val Loss: {losses['val']:.4f}"
         )
 
+        # Save best model
+
+        if losses["val"] < best_val_loss:
+
+            best_val_loss = losses["val"]
+
+            torch.save(
+                model.state_dict(),
+                "models/best_gpt_model.pth"
+            )
+
+            print("Best model checkpoint saved!")
+
+
     # Get training batch
+
     X, Y = get_batch("train")
 
     # Forward pass
-    logits, loss = model(X, Y)
 
-    # Reset gradients
-    optimizer.zero_grad(set_to_none=True)
+    logits = model(X)
+
+    B, T, C = logits.shape
+
+    # Calculate loss
+
+    loss = criterion(
+        logits.reshape(B * T, C),
+        Y.reshape(B * T)
+    )
 
     # Backpropagation
+
+    optimizer.zero_grad(set_to_none=True)
+
     loss.backward()
 
     # Update parameters
+
     optimizer.step()
 
 
-# Final evaluation
+# ----------------------------------
+# 6. Final Evaluation
+# ----------------------------------
+
 final_losses = estimate_loss()
 
-print("\nTraining completed!")
+print("\nGPT Training Completed!")
 
 print("Final Train Loss:", final_losses["train"])
 print("Final Validation Loss:", final_losses["val"])
 
 
-# Save trained model
-os.makedirs("models", exist_ok=True)
+# ----------------------------------
+# 7. Save Final Model
+# ----------------------------------
+
+project_root = Path(__file__).resolve().parent.parent
+
+model_dir = project_root / "models"
+model_dir.mkdir(exist_ok=True)
 
 torch.save(
     model.state_dict(),
-    "models/bigram_model.pth"
+    model_dir / "final_gpt_model.pth"
 )
 
-print("\nModel saved successfully!")
+print("\nFinal GPT model saved successfully!")
